@@ -1,0 +1,947 @@
+-- AI Script Assistant v3.0
+-- Full PC & Mobile Support
+-- Floating AI button + responsive chat GUI
+
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
+local ScreenGui = Instance.new("ScreenGui")
+local GuiService = game:GetService("GuiService")
+
+-- === DETECT PLATFORM ===
+local IsMobile = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+local IsTablet = IsMobile and (UserInputService:GetDeviceType() == Enum.DeviceType.Tablet)
+local IsPhone = IsMobile and not IsTablet
+
+-- === SCALING ===
+local ScreenSize = workspace.CurrentCamera.ViewportSize
+local ScaleFactor = math.min(1, math.min(ScreenSize.X / 800, ScreenSize.Y / 600))
+local UIScaleMultiplier = math.max(0.65, math.min(1, ScaleFactor))
+
+-- Window size based on platform
+local WindowWidth = IsMobile and 420 or 520
+local WindowHeight = IsMobile and 560 or 640
+local ButtonSize = IsMobile and 72 or 64
+local TitleHeight = IsMobile and 48 or 44
+local InputHeight = IsMobile and 56 or 52
+local FontSize = IsMobile and 14 or 14
+local TitleFontSize = IsMobile and 15 or 16
+
+-- Safe zone for mobile
+local SafeZone = GuiService:GetSafeInsets()
+local TopInset = IsMobile and SafeZone.Top or 0
+local BottomInset = IsMobile and SafeZone.Bottom or 0
+
+-- === CLIPBOARD ===
+local function CopyToClipboard(Text)
+    local Success = pcall(function()
+        if setclipboard then
+            setclipboard(Text)
+        elseif toclipboard then
+            toclipboard(Text)
+        elseif syn and syn.clipboard then
+            syn.clipboard.set(Text)
+        elseif writeclipboard then
+            writeclipboard(Text)
+        else
+            return false
+        end
+        return true
+    end)
+    return Success
+end
+
+-- === UI SETUP ===
+ScreenGui.Name = "AIAssistant"
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.ResetOnSpawn = false
+
+local function SetParent()
+    local Success = pcall(function()
+        ScreenGui.Parent = CoreGui
+    end)
+    if not Success then
+        pcall(function()
+            ScreenGui.Parent = StarterGui
+        end)
+    end
+end
+SetParent()
+
+-- === UI SCALING ===
+local UIScale = Instance.new("UIScale")
+UIScale.Parent = ScreenGui
+UIScale.Scale = UIScaleMultiplier
+
+-- === MAIN WINDOW ===
+local MainWindow = Instance.new("Frame")
+MainWindow.Name = "MainWindow"
+MainWindow.Parent = ScreenGui
+MainWindow.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+MainWindow.BackgroundTransparency = 0
+MainWindow.BorderSizePixel = 0
+MainWindow.Size = UDim2.new(0, WindowWidth, 0, WindowHeight)
+MainWindow.Position = UDim2.new(0.5, -WindowWidth/2, 0.5, -WindowHeight/2 + TopInset/2)
+MainWindow.ClipsDescendants = true
+MainWindow.Visible = true
+MainWindow.Active = true
+MainWindow.Selectable = true
+
+local Corner = Instance.new("UICorner")
+Corner.Parent = MainWindow
+Corner.CornerRadius = UDim.new(0, 12)
+
+local Border = Instance.new("Frame")
+Border.Name = "Border"
+Border.Parent = MainWindow
+Border.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+Border.BackgroundTransparency = 0.5
+Border.BorderSizePixel = 0
+Border.Size = UDim2.new(1, 4, 1, 4)
+Border.Position = UDim2.new(0, -2, 0, -2)
+Border.ClipsDescendants = false
+local BorderCorner = Instance.new("UICorner")
+BorderCorner.Parent = Border
+BorderCorner.CornerRadius = UDim.new(0, 14)
+
+-- === TITLE BAR ===
+local TitleBar = Instance.new("Frame")
+TitleBar.Name = "TitleBar"
+TitleBar.Parent = MainWindow
+TitleBar.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+TitleBar.BackgroundTransparency = 0
+TitleBar.BorderSizePixel = 0
+TitleBar.Size = UDim2.new(1, 0, 0, TitleHeight)
+TitleBar.Position = UDim2.new(0, 0, 0, 0)
+TitleBar.Active = true
+TitleBar.Selectable = true
+
+local TitleCorner = Instance.new("UICorner")
+TitleCorner.Parent = TitleBar
+TitleCorner.CornerRadius = UDim.new(0, 12)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Name = "TitleLabel"
+TitleLabel.Parent = TitleBar
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Size = UDim2.new(0, 200, 1, 0)
+TitleLabel.Position = UDim2.new(0, 16, 0, 0)
+TitleLabel.Text = "AI Script Assistant"
+TitleLabel.TextColor3 = Color3.fromRGB(220, 220, 255)
+TitleLabel.TextSize = TitleFontSize
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Font = Enum.Font.GothamSemibold
+
+-- === BUTTONS ===
+local function CreateButton(Parent, Text, Color, Position, Size, Callback)
+    local Btn = Instance.new("TextButton")
+    Btn.Parent = Parent
+    Btn.BackgroundColor3 = Color
+    Btn.BackgroundTransparency = 0
+    Btn.BorderSizePixel = 0
+    Btn.Size = Size or UDim2.new(0, 32, 0, 32)
+    Btn.Position = Position
+    Btn.Text = Text
+    Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Btn.TextSize = IsMobile and 20 or 18
+    Btn.Font = Enum.Font.GothamBold
+    Btn.AutoButtonColor = false
+    Btn.ZIndex = 10
+    
+    local BtnCorner = Instance.new("UICorner")
+    BtnCorner.Parent = Btn
+    BtnCorner.CornerRadius = UDim.new(0, 6)
+    
+    -- Hybrid input: works on PC and mobile
+    Btn.Activated:Connect(function()
+        if Callback then Callback() end
+    end)
+    
+    -- Also support mouse for PC
+    Btn.MouseButton1Click:Connect(function()
+        if Callback then Callback() end
+    end)
+    
+    return Btn
+end
+
+-- Close Button
+local CloseButton = CreateButton(
+    TitleBar,
+    "✕",
+    Color3.fromRGB(220, 50, 50),
+    UDim2.new(1, -44, 0, (TitleHeight - 32)/2),
+    UDim2.new(0, 32, 0, 32),
+    function()
+        MainWindow.Visible = false
+        AIButton.Visible = true
+        if NotificationFrame then NotificationFrame.Visible = false end
+    end
+)
+
+-- Minimize Button
+local Minimized = false
+local OriginalSize = UDim2.new(0, WindowWidth, 0, WindowHeight)
+local MinimizeButton = CreateButton(
+    TitleBar,
+    "□",
+    Color3.fromRGB(60, 60, 80),
+    UDim2.new(1, -82, 0, (TitleHeight - 32)/2),
+    UDim2.new(0, 32, 0, 32),
+    function()
+        Minimized = not Minimized
+        if Minimized then
+            MainWindow:TweenSize(UDim2.new(0, WindowWidth, 0, TitleHeight), "Out", "Quad", 0.3)
+            MinimizeButton.Text = "□"
+        else
+            MainWindow:TweenSize(OriginalSize, "Out", "Quad", 0.3)
+            MinimizeButton.Text = "□"
+        end
+    end
+)
+
+-- === DRAG LOGIC (PC + MOBILE) ===
+local Dragging = false
+local DragStart = nil
+local WindowStart = nil
+
+TitleBar.InputBegan:Connect(function(Input)
+    if Input.UserInputType == Enum.UserInputType.MouseButton1 or 
+       Input.UserInputType == Enum.UserInputType.Touch then
+        Dragging = true
+        DragStart = Input.Position
+        WindowStart = MainWindow.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(Input)
+    if Dragging and (Input.UserInputType == Enum.UserInputType.MouseMovement or 
+                     Input.UserInputType == Enum.UserInputType.Touch) then
+        local Delta = Input.Position - DragStart
+        MainWindow.Position = UDim2.new(
+            WindowStart.X.Scale,
+            WindowStart.X.Offset + Delta.X,
+            WindowStart.Y.Scale,
+            WindowStart.Y.Offset + Delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(Input)
+    if Input.UserInputType == Enum.UserInputType.MouseButton1 or 
+       Input.UserInputType == Enum.UserInputType.Touch then
+        Dragging = false
+    end
+end)
+
+-- === DIVIDER ===
+local Divider = Instance.new("Frame")
+Divider.Name = "Divider"
+Divider.Parent = MainWindow
+Divider.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+Divider.BorderSizePixel = 0
+Divider.Size = UDim2.new(1, -20, 0, 1)
+Divider.Position = UDim2.new(0, 10, 0, TitleHeight)
+
+-- === MESSAGE LOG ===
+local MessageLog = Instance.new("ScrollingFrame")
+MessageLog.Name = "MessageLog"
+MessageLog.Parent = MainWindow
+MessageLog.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+MessageLog.BackgroundTransparency = 0
+MessageLog.BorderSizePixel = 0
+MessageLog.Size = UDim2.new(1, -16, 1, -(TitleHeight + InputHeight + 24))
+MessageLog.Position = UDim2.new(0, 8, 0, TitleHeight + 8)
+MessageLog.ScrollBarThickness = 6
+MessageLog.ScrollBarImageColor3 = Color3.fromRGB(60, 60, 80)
+MessageLog.BottomImage = "rbxasset://textures/ui/Scroll/scroll-bottom.png"
+MessageLog.MidImage = "rbxasset://textures/ui/Scroll/scroll-mid.png"
+MessageLog.TopImage = "rbxasset://textures/ui/Scroll/scroll-top.png"
+MessageLog.CanvasSize = UDim2.new(0, 0, 0, 0)
+MessageLog.AutomaticCanvasSize = Enum.AutomaticSize.Y
+MessageLog.ClipsDescendants = true
+
+local LogCorner = Instance.new("UICorner")
+LogCorner.Parent = MessageLog
+LogCorner.CornerRadius = UDim.new(0, 8)
+
+local MessageContainer = Instance.new("Frame")
+MessageContainer.Name = "MessageContainer"
+MessageContainer.Parent = MessageLog
+MessageContainer.BackgroundTransparency = 1
+MessageContainer.Size = UDim2.new(1, 0, 0, 0)
+MessageContainer.AutomaticSize = Enum.AutomaticSize.Y
+MessageContainer.Position = UDim2.new(0, 0, 0, 0)
+
+-- === INPUT AREA ===
+local InputArea = Instance.new("Frame")
+InputArea.Name = "InputArea"
+InputArea.Parent = MainWindow
+InputArea.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
+InputArea.BackgroundTransparency = 0
+InputArea.BorderSizePixel = 0
+InputArea.Size = UDim2.new(1, -16, 0, InputHeight)
+InputArea.Position = UDim2.new(0, 8, 1, -(InputHeight + 8))
+
+local InputCorner = Instance.new("UICorner")
+InputCorner.Parent = InputArea
+InputCorner.CornerRadius = UDim.new(0, 8)
+
+local InputBox = Instance.new("TextBox")
+InputBox.Name = "InputBox"
+InputBox.Parent = InputArea
+InputBox.BackgroundTransparency = 1
+InputBox.Size = UDim2.new(1, -(IsMobile and 60 or 52), 1, -4)
+InputBox.Position = UDim2.new(0, 4, 0, 2)
+InputBox.Text = ""
+InputBox.TextColor3 = Color3.fromRGB(220, 220, 255)
+InputBox.TextSize = FontSize
+InputBox.Font = Enum.Font.Gotham
+InputBox.TextXAlignment = Enum.TextXAlignment.Left
+InputBox.TextYAlignment = Enum.TextYAlignment.Top
+InputBox.ClearTextOnFocus = false
+InputBox.MultiLine = true
+InputBox.PlaceholderText = "Describe the script you need..."
+InputBox.PlaceholderColor3 = Color3.fromRGB(120, 120, 160)
+
+-- Send Button
+local SendButton = Instance.new("TextButton")
+SendButton.Name = "SendButton"
+SendButton.Parent = InputArea
+SendButton.BackgroundColor3 = Color3.fromRGB(80, 80, 255)
+SendButton.BackgroundTransparency = 0
+SendButton.BorderSizePixel = 0
+SendButton.Size = UDim2.new(0, IsMobile and 48 or 42, 0, IsMobile and 48 or 42)
+SendButton.Position = UDim2.new(1, -(IsMobile and 52 or 46), 0, (InputHeight - (IsMobile and 48 or 42))/2)
+SendButton.Text = "➤"
+SendButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+SendButton.TextSize = IsMobile and 22 or 20
+SendButton.Font = Enum.Font.GothamBold
+SendButton.AutoButtonColor = false
+
+local SendCorner = Instance.new("UICorner")
+SendCorner.Parent = SendButton
+SendCorner.CornerRadius = UDim.new(0, 8)
+
+SendButton.MouseEnter:Connect(function()
+    SendButton.BackgroundColor3 = Color3.fromRGB(100, 100, 255)
+end)
+SendButton.MouseLeave:Connect(function()
+    SendButton.BackgroundColor3 = Color3.fromRGB(80, 80, 255)
+end)
+
+-- === FLOATING AI BUTTON ===
+local AIButton = Instance.new("Frame")
+AIButton.Name = "AIButton"
+AIButton.Parent = ScreenGui
+AIButton.BackgroundColor3 = Color3.fromRGB(80, 80, 255)
+AIButton.BackgroundTransparency = 0
+AIButton.BorderSizePixel = 0
+AIButton.Size = UDim2.new(0, ButtonSize, 0, ButtonSize)
+AIButton.Position = UDim2.new(1, -(ButtonSize + (IsMobile and 16 or 20)), 0.5, -ButtonSize/2 + (TopInset/2))
+AIButton.ZIndex = 1000
+AIButton.Visible = false
+
+local ButtonCorner = Instance.new("UICorner")
+ButtonCorner.Parent = AIButton
+ButtonCorner.CornerRadius = UDim.new(1, 0)
+
+-- Button glow
+local ButtonGlow = Instance.new("Frame")
+ButtonGlow.Name = "ButtonGlow"
+ButtonGlow.Parent = AIButton
+ButtonGlow.BackgroundColor3 = Color3.fromRGB(120, 120, 255)
+ButtonGlow.BackgroundTransparency = 0.8
+ButtonGlow.BorderSizePixel = 0
+ButtonGlow.Size = UDim2.new(1, 12, 1, 12)
+ButtonGlow.Position = UDim2.new(0, -6, 0, -6)
+local GlowCorner = Instance.new("UICorner")
+GlowCorner.Parent = ButtonGlow
+GlowCorner.CornerRadius = UDim.new(1, 0)
+
+-- AI label
+local ButtonLabel = Instance.new("TextLabel")
+ButtonLabel.Name = "ButtonLabel"
+ButtonLabel.Parent = AIButton
+ButtonLabel.BackgroundTransparency = 1
+ButtonLabel.Size = UDim2.new(1, 0, 1, 0)
+ButtonLabel.Text = "AI"
+ButtonLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+ButtonLabel.TextSize = IsMobile and 24 or 22
+ButtonLabel.Font = Enum.Font.GothamBold
+
+-- Pulse animation
+local function PulseButton()
+    local Tween = TweenService:Create(
+        ButtonGlow,
+        TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+        {BackgroundTransparency = 0.6}
+    )
+    Tween:Play()
+end
+PulseButton()
+
+-- Hybrid click handler
+AIButton.Activated:Connect(function()
+    MainWindow.Visible = true
+    AIButton.Visible = false
+    if Minimized then
+        Minimized = false
+        MainWindow.Size = OriginalSize
+        MinimizeButton.Text = "□"
+    end
+end)
+
+AIButton.MouseButton1Click:Connect(function()
+    MainWindow.Visible = true
+    AIButton.Visible = false
+    if Minimized then
+        Minimized = false
+        MainWindow.Size = OriginalSize
+        MinimizeButton.Text = "□"
+    end
+end)
+
+-- === DISCORD NOTIFICATION ===
+local NotificationFrame = Instance.new("Frame")
+NotificationFrame.Name = "Notification"
+NotificationFrame.Parent = ScreenGui
+NotificationFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+NotificationFrame.BackgroundTransparency = 0.95
+NotificationFrame.BorderSizePixel = 0
+NotificationFrame.Size = UDim2.new(1, 0, 1, 0)
+NotificationFrame.Position = UDim2.new(0, 0, 0, 0)
+NotificationFrame.ZIndex = 999
+NotificationFrame.Visible = true
+
+local NotifWidth = IsMobile and 340 or 420
+local NotifHeight = IsMobile and 200 or 180
+
+local NotificationCenter = Instance.new("Frame")
+NotificationCenter.Name = "Center"
+NotificationCenter.Parent = NotificationFrame
+NotificationCenter.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+NotificationCenter.BackgroundTransparency = 0
+NotificationCenter.BorderSizePixel = 0
+NotificationCenter.Size = UDim2.new(0, NotifWidth, 0, NotifHeight)
+NotificationCenter.Position = UDim2.new(0.5, -NotifWidth/2, 0.5, -NotifHeight/2 + TopInset/2)
+NotificationCenter.ZIndex = 1000
+
+local NotifCorner = Instance.new("UICorner")
+NotifCorner.Parent = NotificationCenter
+NotifCorner.CornerRadius = UDim.new(0, 16)
+
+local NotifBorder = Instance.new("Frame")
+NotifBorder.Name = "Border"
+NotifBorder.Parent = NotificationCenter
+NotifBorder.BackgroundColor3 = Color3.fromRGB(80, 80, 255)
+NotifBorder.BackgroundTransparency = 0.7
+NotifBorder.BorderSizePixel = 0
+NotifBorder.Size = UDim2.new(1, 4, 1, 4)
+NotifBorder.Position = UDim2.new(0, -2, 0, -2)
+local NotifBorderCorner = Instance.new("UICorner")
+NotifBorderCorner.Parent = NotifBorder
+NotifBorderCorner.CornerRadius = UDim.new(0, 18)
+
+local NotifIcon = Instance.new("TextLabel")
+NotifIcon.Parent = NotificationCenter
+NotifIcon.BackgroundTransparency = 1
+NotifIcon.Size = UDim2.new(0, 40, 0, 40)
+NotifIcon.Position = UDim2.new(0.5, -20, 0, 16)
+NotifIcon.Text = "🔔"
+NotifIcon.TextSize = 30
+NotifIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
+NotifIcon.Font = Enum.Font.GothamBold
+
+local NotifTitle = Instance.new("TextLabel")
+NotifTitle.Parent = NotificationCenter
+NotifTitle.BackgroundTransparency = 1
+NotifTitle.Size = UDim2.new(1, -40, 0, 30)
+NotifTitle.Position = UDim2.new(0, 20, 0, 62)
+NotifTitle.Text = "JOIN US FOR MORE SCRIPTS"
+NotifTitle.TextColor3 = Color3.fromRGB(255, 200, 100)
+NotifTitle.TextSize = IsMobile and 15 or 18
+NotifTitle.Font = Enum.Font.GothamBold
+NotifTitle.TextXAlignment = Enum.TextXAlignment.Center
+
+local NotifLink = Instance.new("TextLabel")
+NotifLink.Parent = NotificationCenter
+NotifLink.BackgroundTransparency = 1
+NotifLink.Size = UDim2.new(1, -40, 0, 24)
+NotifLink.Position = UDim2.new(0, 20, 0, 94)
+NotifLink.Text = "https://discord.gg/BK7JDfkA7"
+NotifLink.TextColor3 = Color3.fromRGB(120, 150, 255)
+NotifLink.TextSize = IsMobile and 12 or 14
+NotifLink.Font = Enum.Font.Gotham
+NotifLink.TextXAlignment = Enum.TextXAlignment.Center
+
+-- Copy link on tap/click
+NotifLink.Activated:Connect(function()
+    CopyToClipboard("https://discord.gg/BK7JDfkA7")
+    NotifLink.Text = "✓ Copied!"
+    task.wait(1.5)
+    NotifLink.Text = "https://discord.gg/BK7JDfkA7"
+end)
+
+NotifLink.MouseButton1Click:Connect(function()
+    CopyToClipboard("https://discord.gg/BK7JDfkA7")
+    NotifLink.Text = "✓ Copied!"
+    task.wait(1.5)
+    NotifLink.Text = "https://discord.gg/BK7JDfkA7"
+end)
+
+local NotifClose = Instance.new("TextButton")
+NotifClose.Parent = NotificationCenter
+NotifClose.BackgroundColor3 = Color3.fromRGB(80, 80, 255)
+NotifClose.BackgroundTransparency = 0
+NotifClose.BorderSizePixel = 0
+NotifClose.Size = UDim2.new(0, IsMobile and 140 or 120, 0, IsMobile and 36 or 32)
+NotifClose.Position = UDim2.new(0.5, -(IsMobile and 70 or 60), 0, IsMobile and 148 or 132)
+NotifClose.Text = "Got it!"
+NotifClose.TextColor3 = Color3.fromRGB(255, 255, 255)
+NotifClose.TextSize = IsMobile and 16 or 14
+NotifClose.Font = Enum.Font.GothamBold
+NotifClose.AutoButtonColor = false
+NotifClose.ZIndex = 1001
+
+local NotifCloseCorner = Instance.new("UICorner")
+NotifCloseCorner.Parent = NotifClose
+NotifCloseCorner.CornerRadius = UDim.new(0, 8)
+
+NotifClose.MouseEnter:Connect(function()
+    NotifClose.BackgroundColor3 = Color3.fromRGB(100, 100, 255)
+end)
+NotifClose.MouseLeave:Connect(function()
+    NotifClose.BackgroundColor3 = Color3.fromRGB(80, 80, 255)
+end)
+
+NotifClose.Activated:Connect(function()
+    NotificationFrame.Visible = false
+end)
+
+NotifClose.MouseButton1Click:Connect(function()
+    NotificationFrame.Visible = false
+end)
+
+-- === MESSAGE SYSTEM ===
+local function AddMessage(Text, IsUser, Code)
+    local MessageFrame = Instance.new("Frame")
+    MessageFrame.Name = "Message"
+    MessageFrame.Parent = MessageContainer
+    MessageFrame.BackgroundTransparency = 1
+    MessageFrame.Size = UDim2.new(1, -12, 0, 0)
+    MessageFrame.AutomaticSize = Enum.AutomaticSize.Y
+    MessageFrame.Position = UDim2.new(0, 6, 0, 0)
+    
+    local Bubble = Instance.new("Frame")
+    Bubble.Name = "Bubble"
+    Bubble.Parent = MessageFrame
+    Bubble.BackgroundColor3 = IsUser and Color3.fromRGB(60, 60, 120) or Color3.fromRGB(35, 35, 45)
+    Bubble.BackgroundTransparency = 0
+    Bubble.BorderSizePixel = 0
+    Bubble.Size = UDim2.new(1, -12, 0, 0)
+    Bubble.AutomaticSize = Enum.AutomaticSize.Y
+    Bubble.Position = UDim2.new(IsUser and 0.3 or 0, 0, 0, 0)
+    
+    local BubbleCorner = Instance.new("UICorner")
+    BubbleCorner.Parent = Bubble
+    BubbleCorner.CornerRadius = UDim.new(0, 8)
+    
+    local MessageLabel = Instance.new("TextLabel")
+    MessageLabel.Name = "MessageLabel"
+    MessageLabel.Parent = Bubble
+    MessageLabel.BackgroundTransparency = 1
+    MessageLabel.Size = UDim2.new(1, -16, 0, 0)
+    MessageLabel.Position = UDim2.new(0, 8, 0, 6)
+    MessageLabel.AutomaticSize = Enum.AutomaticSize.Y
+    MessageLabel.Text = Text
+    MessageLabel.TextColor3 = IsUser and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(220, 220, 255)
+    MessageLabel.TextSize = FontSize
+    MessageLabel.Font = Enum.Font.Gotham
+    MessageLabel.TextXAlignment = Enum.TextXAlignment.Left
+    MessageLabel.TextYAlignment = Enum.TextYAlignment.Top
+    MessageLabel.TextWrapped = true
+    
+    if Code and Code ~= "" then
+        local CodeFrame = Instance.new("Frame")
+        CodeFrame.Name = "CodeFrame"
+        CodeFrame.Parent = Bubble
+        CodeFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+        CodeFrame.BackgroundTransparency = 0
+        CodeFrame.BorderSizePixel = 0
+        CodeFrame.Size = UDim2.new(1, -16, 0, 0)
+        CodeFrame.Position = UDim2.new(0, 8, 0, MessageLabel.Size.Y.Offset + 6)
+        CodeFrame.AutomaticSize = Enum.AutomaticSize.Y
+        
+        local CodeCorner = Instance.new("UICorner")
+        CodeCorner.Parent = CodeFrame
+        CodeCorner.CornerRadius = UDim.new(0, 6)
+        
+        local CodeLabel = Instance.new("TextLabel")
+        CodeLabel.Name = "CodeLabel"
+        CodeLabel.Parent = CodeFrame
+        CodeLabel.BackgroundTransparency = 1
+        CodeLabel.Size = UDim2.new(1, -8, 0, 0)
+        CodeLabel.Position = UDim2.new(0, 4, 0, 4)
+        CodeLabel.AutomaticSize = Enum.AutomaticSize.Y
+        CodeLabel.Text = Code
+        CodeLabel.TextColor3 = Color3.fromRGB(200, 255, 200)
+        CodeLabel.TextSize = IsMobile and 10 or 12
+        CodeLabel.Font = Enum.Font.Code
+        CodeLabel.TextXAlignment = Enum.TextXAlignment.Left
+        CodeLabel.TextYAlignment = Enum.TextYAlignment.Top
+        CodeLabel.TextWrapped = true
+        
+        -- Copy button (bigger on mobile)
+        local CopyButton = Instance.new("TextButton")
+        CopyButton.Name = "CopyButton"
+        CopyButton.Parent = CodeFrame
+        CopyButton.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+        CopyButton.BackgroundTransparency = 0
+        CopyButton.BorderSizePixel = 0
+        CopyButton.Size = UDim2.new(0, IsMobile and 70 or 60, 0, IsMobile and 28 or 24)
+        CopyButton.Position = UDim2.new(1, -(IsMobile and 78 or 68), 1, -(IsMobile and 32 or 28))
+        CopyButton.Text = "📋 Copy"
+        CopyButton.TextColor3 = Color3.fromRGB(200, 200, 255)
+        CopyButton.TextSize = IsMobile and 12 or 11
+        CopyButton.Font = Enum.Font.Gotham
+        CopyButton.AutoButtonColor = false
+        CopyButton.ZIndex = 5
+        
+        local CopyCorner = Instance.new("UICorner")
+        CopyCorner.Parent = CopyButton
+        CopyCorner.CornerRadius = UDim.new(0, 4)
+        
+        local function HandleCopy()
+            local Success = CopyToClipboard(Code)
+            if Success then
+                CopyButton.Text = "✓ Copied!"
+                task.wait(1.5)
+                CopyButton.Text = "📋 Copy"
+            else
+                CopyButton.Text = "✗ Failed"
+                task.wait(1.5)
+                CopyButton.Text = "📋 Copy"
+            end
+        end
+        
+        CopyButton.Activated:Connect(HandleCopy)
+        CopyButton.MouseButton1Click:Connect(HandleCopy)
+        
+        task.wait(0.05)
+        Bubble.Size = UDim2.new(Bubble.Size.X.Scale, Bubble.Size.X.Offset, 0, CodeLabel.Position.Y.Offset + CodeLabel.Size.Y.Offset + 12)
+    end
+    
+    task.wait(0.05)
+    MessageContainer.Size = UDim2.new(1, 0, 0, MessageContainer.Size.Y.Offset + Bubble.Size.Y.Offset + 8)
+    MessageLog.CanvasSize = UDim2.new(0, 0, 0, MessageContainer.Size.Y.Offset + 8)
+    
+    task.wait(0.1)
+    MessageLog.CanvasPosition = Vector2.new(0, MessageLog.CanvasSize.Y.Offset)
+end
+
+-- === AI SCRIPT GENERATOR ===
+local function GenerateScript(UserInput)
+    local Lower = string.lower(UserInput)
+    local Response = ""
+    local Code = ""
+    
+    if string.find(Lower, "teleport") or string.find(Lower, "tp") then
+        if IsMobile then
+            Response = "Teleport script (mobile compatible) — tap to teleport."
+            Code = [[
+local Player = game:GetService("Players").LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Root = Character:WaitForChild("HumanoidRootPart")
+local UIS = game:GetService("UserInputService")
+local Run = game:GetService("RunService")
+
+-- Teleport to touch position
+UIS.InputBegan:Connect(function(Input, Processed)
+    if Processed then return end
+    if Input.UserInputType == Enum.UserInputType.Touch then
+        local Pos = UIS:GetMouseLocation()
+        local Ray = workspace.CurrentCamera:ScreenPointToRay(Pos.X, Pos.Y, 0)
+        local Hit = workspace:FindPartOnRayWithIgnoreList(Ray, {Character})
+        if Hit then
+            Root.CFrame = CFrame.new(Hit.Position + Vector3.new(0, 3, 0))
+        end
+    end
+end)
+
+-- Or teleport to coordinates:
+-- Root.CFrame = CFrame.new(0, 10, 0)
+]]
+        else
+            Response = "Teleport script — click to teleport or use coordinates."
+            Code = [[
+local Player = game:GetService("Players").LocalPlayer
+local Mouse = Player:GetMouse()
+
+-- Teleport to mouse click
+Mouse.Button1Down:Connect(function()
+    if Mouse.Target then
+        Player.Character.HumanoidRootPart.CFrame = CFrame.new(Mouse.Hit.Position)
+    end
+end)
+
+-- Or: Player.Character.HumanoidRootPart.CFrame = CFrame.new(0, 10, 0)
+]]
+        end
+    elseif string.find(Lower, "god") or string.find(Lower, "infinite health") then
+        Response = "Godmode — invincible with full health."
+        Code = [[
+local Player = game:GetService("Players").LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+
+Humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+game:GetService("RunService").Heartbeat:Connect(function()
+    Humanoid.Health = Humanoid.MaxHealth
+end)
+]]
+    elseif string.find(Lower, "speed") or string.find(Lower, "walk") then
+        Response = "Speed hack — adjustable walkspeed."
+        Code = [[
+local Player = game:GetService("Players").LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+
+Humanoid.WalkSpeed = 50
+]]
+    elseif string.find(Lower, "fly") or string.find(Lower, "flight") then
+        Response = "Flight script — press/tap F to toggle."
+        Code = [[
+local Player = game:GetService("Players").LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local Root = Character:WaitForChild("HumanoidRootPart")
+local UIS = game:GetService("UserInputService")
+local Flying = false
+local BV, BG
+
+local function Toggle()
+    Flying = not Flying
+    if Flying then
+        BV = Instance.new("BodyVelocity")
+        BV.MaxForce = Vector3.new(4000, 4000, 4000)
+        BV.Parent = Root
+        BG = Instance.new("BodyGyro")
+        BG.MaxTorque = Vector3.new(4000, 4000, 4000)
+        BG.Parent = Root
+        Humanoid.PlatformStand = true
+    else
+        if BV then BV:Destroy() end
+        if BG then BG:Destroy() end
+        Humanoid.PlatformStand = false
+    end
+end
+
+UIS.InputBegan:Connect(function(I)
+    if I.KeyCode == Enum.KeyCode.F then Toggle() end
+end)
+
+-- Mobile: tap anywhere with 3 fingers to toggle (or use a button)
+-- For simplicity, this uses F key which works on PC and mobile keyboards
+]]
+    elseif string.find(Lower, "esp") or string.find(Lower, "wall") then
+        Response = "ESP — highlights players through walls."
+        Code = [[
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+
+for _, P in ipairs(Players:GetPlayers()) do
+    if P ~= Player and P.Character then
+        local H = Instance.new("Highlight")
+        H.Parent = P.Character
+        H.FillColor = Color3.fromRGB(255, 0, 0)
+        H.FillTransparency = 0.5
+    end
+end
+]]
+    elseif string.find(Lower, "autofarm") or string.find(Lower, "farm") then
+        Response = "Auto-farm framework — customize the action."
+        Code = [[
+local function Farm()
+    -- Add your farming logic here
+    print("Farming...")
+end
+
+local Running = false
+local function Toggle()
+    Running = not Running
+    while Running do
+        task.wait(0.5)
+        pcall(Farm)
+    end
+end
+
+game:GetService("UserInputService").InputBegan:Connect(function(I)
+    if I.KeyCode == Enum.KeyCode.F1 then task.spawn(Toggle) end
+end)
+]]
+    elseif string.find(Lower, "anti") and string.find(Lower, "afk") then
+        Response = "Anti-AFK — prevents idle kick (works on PC and mobile)."
+        Code = [[
+local VU = game:GetService("VirtualUser")
+VU:CaptureController()
+VU:ClickButton2(Vector2.new())
+
+-- Also use heartbeat for redundancy
+game:GetService("RunService").Heartbeat:Connect(function()
+    VU:ClickButton2(Vector2.new())
+end)
+]]
+    elseif string.find(Lower, "infinite") and string.find(Lower, "jump") then
+        Response = "Infinite jump — jump in air."
+        Code = [[
+local Player = game:GetService("Players").LocalPlayer
+local H = Player.Character:WaitForChild("Humanoid")
+
+game:GetService("UserInputService").InputBegan:Connect(function(I)
+    if I.KeyCode == Enum.KeyCode.Space and H:GetState() ~= Enum.HumanoidStateType.Falling then
+        H:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end)
+]]
+    elseif string.find(Lower, "noclip") then
+        Response = "Noclip — press N to toggle."
+        Code = [[
+local Player = game:GetService("Players").LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local NC = false
+
+local function Toggle()
+    NC = not NC
+    for _, P in ipairs(Character:GetDescendants()) do
+        if P:IsA("BasePart") then P.CanCollide = not NC end
+    end
+end
+
+game:GetService("UserInputService").InputBegan:Connect(function(I)
+    if I.KeyCode == Enum.KeyCode.N then Toggle() end
+end)
+
+game:GetService("RunService").Heartbeat:Connect(function()
+    if NC then
+        for _, P in ipairs(Character:GetDescendants()) do
+            if P:IsA("BasePart") then P.CanCollide = false end
+        end
+    end
+end)
+]]
+    elseif string.find(Lower, "kill") or string.find(Lower, "attack") then
+        Response = "Kill all players."
+        Code = [[
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+
+for _, P in ipairs(Players:GetPlayers()) do
+    if P ~= Player and P.Character then
+        local H = P.Character:FindFirstChild("Humanoid")
+        if H then H.Health = 0 end
+    end
+end
+]]
+    elseif string.find(Lower, "remote") then
+        Response = "Remote event firing."
+        Code = [[
+local RS = game:GetService("ReplicatedStorage")
+local RE = RS:FindFirstChild("RemoteEvents")
+if RE then
+    local Remote = RE:FindFirstChild("YourRemoteName")
+    if Remote then Remote:FireServer("arg1", "arg2") end
+end
+]]
+    elseif string.find(Lower, "help") or string.find(Lower, "commands") then
+        Response = [[Available scripts: teleport, godmode, speed, fly, esp, autofarm, anti-afk, infinite jump, noclip, kill, remote]]
+        Code = ""
+    else
+        Response = "Here's a custom script template:"
+        Code = [[
+local Player = game:GetService("Players").LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+
+-- Add your custom code here
+print("Custom script loaded!")
+]]
+    end
+    
+    return Response, Code
+end
+
+-- === SEND MESSAGE ===
+local function SendMessage()
+    local Text = InputBox.Text
+    if Text == "" then return end
+    
+    AddMessage(Text, true, nil)
+    InputBox.Text = ""
+    
+    local Response, Code = GenerateScript(Text)
+    AddMessage(Response, false, Code)
+end
+
+SendButton.Activated:Connect(SendMessage)
+SendButton.MouseButton1Click:Connect(SendMessage)
+
+InputBox.FocusLost:Connect(function(EnterPressed)
+    if EnterPressed then SendMessage() end
+end)
+
+-- === WELCOME MESSAGES ===
+task.wait(0.5)
+AddMessage("Hello! I'm your AI Script Assistant.", false, nil)
+task.wait(0.3)
+AddMessage("Tell me what script you need: teleport, godmode, speed, fly, esp, autofarm, anti-afk, noclip, kill, remote.", false, nil)
+
+if IsMobile then
+    task.wait(0.3)
+    AddMessage("📱 Mobile detected! Touch support enabled.", false, nil)
+end
+
+-- === KEYBINDS ===
+UserInputService.InputBegan:Connect(function(Input, Processed)
+    if Processed then return end
+    if Input.KeyCode == Enum.KeyCode.A and UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+        MainWindow.Visible = not MainWindow.Visible
+        AIButton.Visible = not MainWindow.Visible
+        if NotificationFrame then NotificationFrame.Visible = false end
+    end
+end)
+
+-- === BUTTON ANIMATION ===
+local function AnimateButton()
+    while true do
+        task.wait(2)
+        if not MainWindow.Visible and AIButton.Visible then
+            local Tween = TweenService:Create(
+                ButtonGlow,
+                TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+                {BackgroundTransparency = 0.3}
+            )
+            Tween:Play()
+            task.wait(0.5)
+            Tween = TweenService:Create(
+                ButtonGlow,
+                TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+                {BackgroundTransparency = 0.8}
+            )
+            Tween:Play()
+            task.wait(1)
+        else
+            task.wait(1)
+        end
+    end
+end
+task.spawn(AnimateButton)
+
+-- === PLATFORM INFO ===
+local Platform = IsMobile and (IsTablet and "Tablet" or "Phone") or "PC"
+print("AI Script Assistant loaded for " .. Platform)
+print("Menu open. Discord notification shown.")
